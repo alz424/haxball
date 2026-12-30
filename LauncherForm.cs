@@ -14,9 +14,9 @@ public sealed class LauncherForm : Form
     private readonly Label title = new();
     private readonly Label status = new();
 
-    private const string GameUrl = "https://www.haxball.com/play";
-
     private string? ironPath;
+
+    private const string GameUrl = "https://www.haxball.com/play";
 
     public LauncherForm()
     {
@@ -45,7 +45,7 @@ public sealed class LauncherForm : Form
         exit.Location = new Point(155, 165);
         StyleButton(exit);
 
-        status.Text = "Preparando SRWare Iron...";
+        status.Text = "Localizando SRWare Iron...";
         status.AutoSize = true;
         status.ForeColor = Color.FromArgb(150, 165, 185);
         status.Location = new Point(150, 220);
@@ -73,7 +73,7 @@ public sealed class LauncherForm : Form
         button.Cursor = Cursors.Hand;
     }
 
-    // LOCALIZAR SRWARE IRON
+    // LOCALIZAR O SRWARE IRON
     private void FindIron()
     {
         string[] paths =
@@ -109,10 +109,10 @@ public sealed class LauncherForm : Form
             }
         }
 
-        status.Text = "Selecione o executável do SRWare Iron.";
+        status.Text = "Selecione o arquivo iron.exe.";
     }
 
-    // INICIAR HAXBALL NO IRON
+    // ABRIR O HAXBALL NO SRWARE IRON
     private void LaunchIron()
     {
         try
@@ -122,10 +122,11 @@ public sealed class LauncherForm : Form
             {
                 using OpenFileDialog dialog = new();
 
-                dialog.Title = "Localize o SRWare Iron";
+                dialog.Title = "Selecione o executável SRWare Iron";
                 dialog.Filter = "SRWare Iron (iron.exe)|iron.exe";
+                dialog.CheckFileExists = true;
 
-                if (dialog.ShowDialog() != DialogResult.OK)
+                if (dialog.ShowDialog(this) != DialogResult.OK)
                     return;
 
                 ironPath = dialog.FileName;
@@ -134,19 +135,27 @@ public sealed class LauncherForm : Form
             ProcessStartInfo startInfo = new()
             {
                 FileName = ironPath,
-                Arguments =
-                    "--app=\"" + GameUrl + "\" --start-maximized",
-                UseShellExecute = true
+                WorkingDirectory = Path.GetDirectoryName(ironPath)!,
+                UseShellExecute = false,
+                CreateNoWindow = false
             };
 
-            Process.Start(startInfo);
+            startInfo.ArgumentList.Add("--new-window");
+            startInfo.ArgumentList.Add("--start-maximized");
+            startInfo.ArgumentList.Add(GameUrl);
+
+            Process? process = Process.Start(startInfo);
+
+            if (process == null)
+                throw new Exception(
+                    "O Windows não conseguiu iniciar o SRWare Iron.");
 
             status.Text = "HaxBall iniciado no SRWare Iron!";
         }
         catch (Exception ex)
         {
             MessageBox.Show(
-                "Erro ao iniciar SRWare Iron:\n\n" + ex.Message,
+                "Erro ao abrir SRWare Iron:\n\n" + ex.Message,
                 "HaxBall Launcher",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
