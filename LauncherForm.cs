@@ -14,9 +14,9 @@ public sealed class LauncherForm : Form
     private readonly WebView2 browser = new();
     private readonly Panel topBar = new();
     private readonly Label title = new();
+    private readonly Button home = new();
     private readonly Button reload = new();
     private readonly Button fullscreen = new();
-    private readonly Button home = new();
     private readonly Label status = new();
 
     private bool isFullscreen;
@@ -26,14 +26,19 @@ public sealed class LauncherForm : Form
 
     private const string GameUrl = "https://www.haxball.com/play";
 
-    private static readonly string[] AdFilters =
+    private static readonly string[] BlockedDomains =
     {
-        "*://*.doubleclick.net/*",
-        "*://*.googlesyndication.com/*",
-        "*://*.googleadservices.com/*",
-        "*://*.adservice.google.com/*",
-        "*://*.adnxs.com/*",
-        "*://*.amazon-adsystem.com/*"
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "adservice.google.com",
+        "google-analytics.com",
+        "googletagmanager.com",
+        "amazon-adsystem.com",
+        "adnxs.com",
+        "adform.net",
+        "taboola.com",
+        "outbrain.com"
     };
 
     public LauncherForm()
@@ -46,7 +51,6 @@ public sealed class LauncherForm : Form
         ForeColor = Color.White;
         KeyPreview = true;
 
-        // BARRA SUPERIOR
         topBar.Dock = DockStyle.Top;
         topBar.Height = 48;
         topBar.Padding = new Padding(12, 6, 10, 6);
@@ -58,7 +62,6 @@ public sealed class LauncherForm : Form
         title.Font = new Font("Segoe UI Semibold", 10F, FontStyle.Bold);
         title.Location = new Point(14, 14);
 
-        // BOTÕES
         home.Text = "JOGAR";
         reload.Text = "RECARREGAR";
         fullscreen.Text = "TELA CHEIA";
@@ -80,15 +83,13 @@ public sealed class LauncherForm : Form
         topBar.Controls.Add(reload);
         topBar.Controls.Add(fullscreen);
 
-        // STATUS
         status.Dock = DockStyle.Bottom;
         status.Height = 24;
         status.Padding = new Padding(10, 3, 0, 0);
-        status.Text = "Preparando ambiente de jogo...";
+        status.Text = "Preparando HaxBall...";
         status.ForeColor = Color.FromArgb(150, 165, 185);
         status.BackColor = Color.FromArgb(20, 25, 34);
 
-        // WEBVIEW2
         browser.Dock = DockStyle.Fill;
         browser.DefaultBackgroundColor = Color.FromArgb(13, 16, 22);
         browser.TabStop = true;
@@ -97,7 +98,6 @@ public sealed class LauncherForm : Form
         Controls.Add(status);
         Controls.Add(topBar);
 
-        // EVENTOS
         home.Click += (_, _) => NavigateAndFocus();
 
         reload.Click += (_, _) =>
@@ -111,9 +111,7 @@ public sealed class LauncherForm : Form
         fullscreen.Click += (_, _) => ToggleFullscreen();
 
         Resize += (_, _) => PositionButtons();
-
         KeyDown += HandleHotkeys;
-
         Shown += async (_, _) => await InitializeBrowser();
 
         PositionButtons();
@@ -130,7 +128,6 @@ public sealed class LauncherForm : Form
         button.Cursor = Cursors.Hand;
     }
 
-    // POSIÇÃO DOS BOTÕES
     private void PositionButtons()
     {
         fullscreen.Location = new Point(
@@ -143,7 +140,6 @@ public sealed class LauncherForm : Form
             Math.Max(10, topBar.ClientSize.Width - 332), 9);
     }
 
-    // INICIALIZAÇÃO DO NAVEGADOR
     private async Task InitializeBrowser()
     {
         try
@@ -164,54 +160,69 @@ public sealed class LauncherForm : Form
                 "--disable-renderer-backgrounding");
 
             var environment = await CoreWebView2Environment.CreateAsync(
-                browserExecutableFolder: null,
-                userDataFolder: dataDir,
-                options: options);
+                null,
+                dataDir,
+                options);
 
             await browser.EnsureCoreWebView2Async(environment);
 
-            var settings = browser.CoreWebView2.Settings;
+            var core = browser.CoreWebView2;
 
-            settings.AreDefaultContextMenusEnabled = true;
-            settings.IsStatusBarEnabled = false;
-            settings.AreDevToolsEnabled = false;
-            settings.IsZoomControlEnabled = false;
+            core.Settings.AreDefaultContextMenusEnabled = true;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
 
-            // BLOQUEIO DE REDES PUBLICITÁRIAS
-            foreach (string filter in AdFilters)
+            // BLOQUEIO DE PUBLICIDADE
+            core.AddWebResourceRequestedFilter(
+                "*",
+                CoreWebView2WebResourceContext.All);
+
+            core.WebResourceRequested += (_, e) =>
             {
-                browser.CoreWebView2.AddWebResourceRequestedFilter(
-                    filter,
-                    CoreWebView2WebResourceContext.All);
-            }
+                if (!Uri.TryCreate(
+                    e.Request.Uri,
+                    UriKind.Absolute,
+                    out Uri? uri))
+                    return;
 
-            browser.CoreWebView2.WebResourceRequested += (_, e) =>
-            {
-                e.Response =
-                    browser.CoreWebView2.Environment.CreateWebResourceResponse(
-                        null,
-                        204,
-                        "No Content",
-                        "");
+                foreach (string domain in BlockedDomains)
+                {
+                    if (uri.Host.Equals(
+                            domain,
+                            StringComparison.OrdinalIgnoreCase) ||
+                        uri.Host.EndsWith(
+                            "." + domain,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        e.Response =
+                            core.Environment.CreateWebResourceResponse(
+                                null,
+                                204,
+                                "No Content",
+                                "");
+
+                        return;
+                    }
+                }
             };
 
-            // STATUS DE NAVEGAÇÃO
-            browser.CoreWebView2.NavigationStarting += (_, _) =>
+            core.NavigationStarting += (_, _) =>
             {
                 status.Text = "Carregando HaxBall...";
             };
 
-            browser.CoreWebView2.NavigationCompleted += (_, e) =>
+            core.NavigationCompleted += (_, e) =>
             {
                 status.Text = e.IsSuccess
-                    ? "HaxBall carregado | F11: tela cheia | Ctrl+R: recarregar"
-                    : $"Falha ao carregar: {e.WebErrorStatus}";
+                    ? "HaxBall carregado | F11: tela cheia | ESC: sair"
+                    : $"Erro de navegação: {e.WebErrorStatus}";
 
                 if (e.IsSuccess)
                     FocusGame();
             };
 
-            browser.CoreWebView2.ProcessFailed += (_, _) =>
+            core.ProcessFailed += (_, _) =>
             {
                 status.Text = "Falha no navegador. Tente recarregar.";
             };
@@ -223,7 +234,7 @@ public sealed class LauncherForm : Form
             status.Text = "Erro ao iniciar WebView2.";
 
             MessageBox.Show(
-                "Não foi possível iniciar o WebView2.\n\n" +
+                "Não foi possível iniciar o navegador.\n\n" +
                 "Instale o Microsoft Edge WebView2 Runtime.\n\n" +
                 ex.Message,
                 "HaxBall Launcher",
@@ -232,7 +243,6 @@ public sealed class LauncherForm : Form
         }
     }
 
-    // ABRIR JOGO
     private void Navigate()
     {
         if (browser.CoreWebView2 == null)
@@ -244,12 +254,9 @@ public sealed class LauncherForm : Form
     private void NavigateAndFocus()
     {
         Navigate();
-
-        if (browser.CoreWebView2 != null)
-            FocusGame();
+        FocusGame();
     }
 
-    // DEVOLVER FOCO AO JOGO
     private void FocusGame()
     {
         if (IsDisposed || !IsHandleCreated)
@@ -264,7 +271,6 @@ public sealed class LauncherForm : Form
         browser.Focus();
     }
 
-    // ATALHOS
     private void HandleHotkeys(object? sender, KeyEventArgs e)
     {
         if (e.KeyCode == Keys.F11)
@@ -284,7 +290,6 @@ public sealed class LauncherForm : Form
         }
     }
 
-    // TELA CHEIA
     private void ToggleFullscreen()
     {
         if (!isFullscreen)
