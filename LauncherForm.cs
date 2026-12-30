@@ -26,6 +26,16 @@ public sealed class LauncherForm : Form
 
     private const string GameUrl = "https://www.haxball.com/play";
 
+    private static readonly string[] AdFilters =
+    {
+        "*://*.doubleclick.net/*",
+        "*://*.googlesyndication.com/*",
+        "*://*.googleadservices.com/*",
+        "*://*.adservice.google.com/*",
+        "*://*.adnxs.com/*",
+        "*://*.amazon-adsystem.com/*"
+    };
+
     public LauncherForm()
     {
         Text = "HaxBall Performance Launcher";
@@ -36,19 +46,19 @@ public sealed class LauncherForm : Form
         ForeColor = Color.White;
         KeyPreview = true;
 
-        // Barra superior
+        // BARRA SUPERIOR
         topBar.Dock = DockStyle.Top;
         topBar.Height = 48;
         topBar.Padding = new Padding(12, 6, 10, 6);
         topBar.BackColor = Color.FromArgb(20, 25, 34);
 
-        title.Text = "HAXBALL  /  PERFORMANCE";
+        title.Text = "HAXBALL / PERFORMANCE";
         title.AutoSize = true;
         title.ForeColor = Color.FromArgb(95, 205, 255);
         title.Font = new Font("Segoe UI Semibold", 10F, FontStyle.Bold);
         title.Location = new Point(14, 14);
 
-        // Botões
+        // BOTÕES
         home.Text = "JOGAR";
         reload.Text = "RECARREGAR";
         fullscreen.Text = "TELA CHEIA";
@@ -70,7 +80,7 @@ public sealed class LauncherForm : Form
         topBar.Controls.Add(reload);
         topBar.Controls.Add(fullscreen);
 
-        // Barra de status
+        // STATUS
         status.Dock = DockStyle.Bottom;
         status.Height = 24;
         status.Padding = new Padding(10, 3, 0, 0);
@@ -78,23 +88,24 @@ public sealed class LauncherForm : Form
         status.ForeColor = Color.FromArgb(150, 165, 185);
         status.BackColor = Color.FromArgb(20, 25, 34);
 
-        // Navegador
+        // WEBVIEW2
         browser.Dock = DockStyle.Fill;
         browser.DefaultBackgroundColor = Color.FromArgb(13, 16, 22);
+        browser.TabStop = true;
 
         Controls.Add(browser);
         Controls.Add(status);
         Controls.Add(topBar);
 
-        // Eventos
-        home.Click += (_, _) => Navigate();
+        // EVENTOS
+        home.Click += (_, _) => NavigateAndFocus();
 
         reload.Click += (_, _) =>
         {
             if (browser.CoreWebView2 != null)
                 browser.Reload();
-            else
-                status.Text = "O navegador ainda está inicializando...";
+
+            FocusGame();
         };
 
         fullscreen.Click += (_, _) => ToggleFullscreen();
@@ -119,7 +130,7 @@ public sealed class LauncherForm : Form
         button.Cursor = Cursors.Hand;
     }
 
-    // POSICIONAMENTO DOS BOTÕES
+    // POSIÇÃO DOS BOTÕES
     private void PositionButtons()
     {
         fullscreen.Location = new Point(
@@ -132,34 +143,7 @@ public sealed class LauncherForm : Form
             Math.Max(10, topBar.ClientSize.Width - 332), 9);
     }
 
-    // FUNÇÃO CORRIGIDA DO BOTÃO JOGAR
-    private void Navigate()
-    {
-        try
-        {
-            if (browser.CoreWebView2 != null)
-            {
-                browser.CoreWebView2.Navigate(GameUrl);
-                status.Text = "Abrindo HaxBall...";
-            }
-            else
-            {
-                status.Text = "Aguarde o navegador inicializar...";
-            }
-        }
-        catch (Exception ex)
-        {
-            status.Text = "Erro ao abrir o HaxBall.";
-
-            MessageBox.Show(
-                ex.Message,
-                "Erro de navegação",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
-        }
-    }
-
-    // INICIALIZAÇÃO DO WEBVIEW2
+    // INICIALIZAÇÃO DO NAVEGADOR
     private async Task InitializeBrowser()
     {
         try
@@ -172,7 +156,12 @@ public sealed class LauncherForm : Form
 
             Directory.CreateDirectory(dataDir);
 
-            var options = new CoreWebView2EnvironmentOptions();
+            var options = new CoreWebView2EnvironmentOptions(
+                "--disable-frame-rate-limit " +
+                "--disable-gpu-vsync " +
+                "--enable-gpu-rasterization " +
+                "--disable-background-timer-throttling " +
+                "--disable-renderer-backgrounding");
 
             var environment = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
@@ -181,11 +170,32 @@ public sealed class LauncherForm : Form
 
             await browser.EnsureCoreWebView2Async(environment);
 
-            browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
-            browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
-            browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
-            browser.CoreWebView2.Settings.IsZoomControlEnabled = false;
+            var settings = browser.CoreWebView2.Settings;
 
+            settings.AreDefaultContextMenusEnabled = true;
+            settings.IsStatusBarEnabled = false;
+            settings.AreDevToolsEnabled = false;
+            settings.IsZoomControlEnabled = false;
+
+            // BLOQUEIO DE REDES PUBLICITÁRIAS
+            foreach (string filter in AdFilters)
+            {
+                browser.CoreWebView2.AddWebResourceRequestedFilter(
+                    filter,
+                    CoreWebView2WebResourceContext.All);
+            }
+
+            browser.CoreWebView2.WebResourceRequested += (_, e) =>
+            {
+                e.Response =
+                    browser.CoreWebView2.Environment.CreateWebResourceResponse(
+                        null,
+                        204,
+                        "No Content",
+                        "");
+            };
+
+            // STATUS DE NAVEGAÇÃO
             browser.CoreWebView2.NavigationStarting += (_, _) =>
             {
                 status.Text = "Carregando HaxBall...";
@@ -196,23 +206,25 @@ public sealed class LauncherForm : Form
                 status.Text = e.IsSuccess
                     ? "HaxBall carregado | F11: tela cheia | Ctrl+R: recarregar"
                     : $"Falha ao carregar: {e.WebErrorStatus}";
+
+                if (e.IsSuccess)
+                    FocusGame();
             };
 
             browser.CoreWebView2.ProcessFailed += (_, _) =>
             {
-                status.Text =
-                    "Falha no navegador. Use RECARREGAR para tentar novamente.";
+                status.Text = "Falha no navegador. Tente recarregar.";
             };
 
             Navigate();
         }
         catch (Exception ex)
         {
-            status.Text = "Não foi possível iniciar o WebView2.";
+            status.Text = "Erro ao iniciar WebView2.";
 
             MessageBox.Show(
-                "Não foi possível iniciar o motor WebView2.\n\n" +
-                "Instale o Microsoft Edge WebView2 Runtime e abra novamente.\n\n" +
+                "Não foi possível iniciar o WebView2.\n\n" +
+                "Instale o Microsoft Edge WebView2 Runtime.\n\n" +
                 ex.Message,
                 "HaxBall Launcher",
                 MessageBoxButtons.OK,
@@ -220,7 +232,39 @@ public sealed class LauncherForm : Form
         }
     }
 
-    // ATALHOS DO TECLADO
+    // ABRIR JOGO
+    private void Navigate()
+    {
+        if (browser.CoreWebView2 == null)
+            return;
+
+        browser.CoreWebView2.Navigate(GameUrl);
+    }
+
+    private void NavigateAndFocus()
+    {
+        Navigate();
+
+        if (browser.CoreWebView2 != null)
+            FocusGame();
+    }
+
+    // DEVOLVER FOCO AO JOGO
+    private void FocusGame()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+
+        if (InvokeRequired)
+        {
+            BeginInvoke(new Action(FocusGame));
+            return;
+        }
+
+        browser.Focus();
+    }
+
+    // ATALHOS
     private void HandleHotkeys(object? sender, KeyEventArgs e)
     {
         if (e.KeyCode == Keys.F11)
@@ -230,9 +274,7 @@ public sealed class LauncherForm : Form
         }
         else if (e.Control && e.KeyCode == Keys.R)
         {
-            if (browser.CoreWebView2 != null)
-                browser.Reload();
-
+            browser.Reload();
             e.Handled = true;
         }
         else if (e.KeyCode == Keys.Escape && isFullscreen)
@@ -263,18 +305,17 @@ public sealed class LauncherForm : Form
         {
             WindowState = FormWindowState.Normal;
             FormBorderStyle = oldBorder;
-
             Bounds = oldBounds;
 
             if (oldWindowState == FormWindowState.Maximized)
                 WindowState = FormWindowState.Maximized;
-            else if (oldWindowState == FormWindowState.Minimized)
-                WindowState = FormWindowState.Minimized;
 
             topBar.Visible = true;
             status.Visible = true;
 
             isFullscreen = false;
         }
+
+        FocusGame();
     }
 }
