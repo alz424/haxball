@@ -172,11 +172,7 @@ public sealed class LauncherForm : Form
 
             Directory.CreateDirectory(dataDir);
 
-            var options = new CoreWebView2EnvironmentOptions(
-                "--disable-frame-rate-limit " +
-                "--disable-background-timer-throttling " +
-                "--disable-renderer-backgrounding " +
-                "--enable-gpu-rasterization");
+            var options = new CoreWebView2EnvironmentOptions();
 
             var environment = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
